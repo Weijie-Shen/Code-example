@@ -1,0 +1,305 @@
+---
+title: "Untitled"
+output: html_document
+date: "2025-04-07"
+---
+
+```{r}
+
+# R Code for Part (a)
+library(haven)
+library(lmtest)
+library(sandwich)
+library(plm)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(broom)
+
+df <- read_dta(file.path("/Users/mac/Desktop","unions.dta"))
+
+get_reg <- function(reg, name) {
+  vc <- vcovHC(reg, cluster = "group")
+  list(
+    name = name,
+    pe = reg$coeff["union"],
+    se = sqrt(diag(vc)["union"])
+    )
+}
+
+#pooled regression, part(a)
+wp_all <- list(
+  get_reg(lm(wage ~ union, data = df), name = "Pooled")
+)
+
+#pooled regression for each industry, part(b)
+wp_trad <- list(
+  get_reg(lm(wage ~ union, data = df %>% filter(trad == 1)), name = "Pooled_trad")
+)
+
+wp_man <- list(
+  get_reg(lm(wage ~ union, data = df %>% filter(man == 1)), name = "Pooled_man")
+)
+
+wp_tra <- list(
+  get_reg(lm(wage ~ union, data = df %>% filter(tra == 1)), name = "Pooled_tra")
+)
+
+wp_con <- list(
+  get_reg(lm(wage ~ union, data = df %>% filter(con == 1)), name = "Pooled_con")
+)
+
+#pooled, each year separately, part(c)
+pooled_year <- function(y) {
+  get_reg(lm(data = df %>% filter(year == y), wage ~ union),
+          name = paste(y)
+)
+}
+
+wp_year <- lapply(unique(df$year), pooled_year)
+
+
+#pooled, by year and industry
+pooled_year_con <- function(y) {
+  get_reg(lm(data = df %>% filter(year == y & con == 1), wage ~ union),
+          name = paste(y,"con")
+)
+}
+
+pooled_year_tra <- function(y) {
+  get_reg(lm(data = df %>% filter(year == y & tra == 1), wage ~ union),
+          name = paste(y,"tra")
+)
+}
+
+pooled_year_trad <- function(y) {
+  get_reg(lm(data = df %>% filter(year == y & trad == 1), wage ~ union),
+          name = paste(y,"trad")
+)
+}
+
+pooled_year_man <- function(y) {
+  get_reg(lm(data = df %>% filter(year == y & man == 1), wage ~ union),
+          name = paste(y,"man")
+)
+}
+
+wp_year_con <- lapply(unique(df$year), pooled_year_con)
+
+wp_year_man <- lapply(unique(df$year), pooled_year_man)
+
+wp_year_trad <- lapply(unique(df$year), pooled_year_trad)
+
+wp_year_tra <- lapply(unique(df$year), pooled_year_tra)
+
+bind_rows(wp_year_tra) %>%
+  mutate(
+    cilb = pe - 1.96 * se,
+    ciub = pe + 1.96 * se,
+    name = factor(name, levels = name)
+) %>%
+  ggplot(aes(x = name, y = pe, ymin = cilb, ymax = ciub)) +
+  geom_point() +
+  geom_errorbar() +
+  scale_x_discrete(guide = guide_axis(angle = -45)) +
+  labs(
+    y = "Coefficient on union",
+    x = "Regression specification",
+    title = "wage premium of transportation industry estimates",
+    subtitle = "Point estimates and 95% confidence intervals"
+)
+
+bind_rows(wp_year_trad) %>%
+  mutate(
+    cilb = pe - 1.96 * se,
+    ciub = pe + 1.96 * se,
+    name = factor(name, levels = name)
+) %>%
+  ggplot(aes(x = name, y = pe, ymin = cilb, ymax = ciub)) +
+  geom_point() +
+  geom_errorbar() +
+  scale_x_discrete(guide = guide_axis(angle = -45)) +
+  labs(
+    y = "Coefficient on union",
+    x = "Regression specification",
+    title = "wage premium of traditional industry estimates",
+    subtitle = "Point estimates and 95% confidence intervals"
+)
+
+bind_rows(wp_year_con) %>%
+  mutate(
+    cilb = pe - 1.96 * se,
+    ciub = pe + 1.96 * se,
+    name = factor(name, levels = name)
+) %>%
+  ggplot(aes(x = name, y = pe, ymin = cilb, ymax = ciub)) +
+  geom_point() +
+  geom_errorbar() +
+  scale_x_discrete(guide = guide_axis(angle = -45)) +
+  labs(
+    y = "Coefficient on union",
+    x = "Regression specification",
+    title = "wage premium of construction industry estimates",
+    subtitle = "Point estimates and 95% confidence intervals"
+)
+
+bind_rows(wp_year_man) %>%
+  mutate(
+    cilb = pe - 1.96 * se,
+    ciub = pe + 1.96 * se,
+    name = factor(name, levels = name)
+) %>%
+  ggplot(aes(x = name, y = pe, ymin = cilb, ymax = ciub)) +
+  geom_point() +
+  geom_errorbar() +
+  scale_x_discrete(guide = guide_axis(angle = -45)) +
+  labs(
+    y = "Coefficient on union",
+    x = "Regression specification",
+    title = "wage premium of manufacturing industry estimates",
+    subtitle = "Point estimates and 95% confidence intervals"
+)
+
+# UFE, part(d)
+wp_UFE <- get_reg(plm(data = df, wage ~ union, model = "within"), name = "UFE")
+
+#drop off workers whose union status unchanged 
+df_filtered <- df %>%
+  group_by(nr) %>%
+  filter(length(unique(union)) > 1) %>%
+  ungroup()
+
+wp_UFE_change <- get_reg(plm(data = df_filtered, wage ~ union, model = "within"), name = "UFE_changed")
+
+#TWFE, part(e)
+wp_TWFE <- get_reg(plm(
+  data = df, wage ~ union + as.factor(year),
+  model = "within"
+  ), name = "TWFE")
+
+df %>%
+  group_by(year) %>%
+  summarize(
+    Wage = mean(wage),
+    Union = mean(union)
+    ) %>%
+  pivot_longer(cols = -year) %>%
+  ggplot(aes(x = year, y = value, group = name, color = name)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    y = "log wage and union",
+    x = "Year",
+    color = "Series:",
+    title = "Trends in average log wage and union"
+    )
+
+result_year = bind_rows(wp_year)
+result_indu = bind_rows(wp_con, wp_man, wp_trad, wp_tra)
+result_year_con = bind_rows(wp_year_con)
+result_year_man = bind_rows(wp_year_man)
+result_year_tra = bind_rows(wp_year_tra)
+result_year_trad = bind_rows(wp_year_trad)
+
+result_all = bind_rows(wp_all, wp_UFE, wp_UFE_change, wp_TWFE)
+
+result_year
+result_indu
+result_year_con
+result_year_man
+result_year_tra
+result_year_trad
+
+result_all
+
+
+```
+
+```{r}
+#code for f
+library(haven)
+library(lmtest)
+library(sandwich)
+library(plm)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(broom)
+
+data <- read_dta(file.path("/Users/mac/Desktop","unions.dta"))
+data$year_factor <- as.factor(data$year)
+pdata <- pdata.frame(data, index = c("nr", "year"))
+
+# ---- Model 1: Unconstrained (union × year fixed effects) ----
+for (yr in levels(pdata$year_factor)) {
+  pdata[[paste0("union_year_", yr)]] <- ifelse(pdata$union == 1 & pdata$year_factor == yr, 1, 0)
+}
+
+interaction_terms <- paste0("union_year_", levels(pdata$year_factor), collapse = " + ")
+formula_uc <- as.formula(paste("wage ~ ", interaction_terms))
+
+mod_uc <- plm(formula_uc, data = pdata, model = "within", effect = "twoways")
+
+vcov_uc <- vcovHC(mod_uc, type = "HC0", cluster = "group")
+coefs_uc <- coeftest(mod_uc, vcov_uc)
+
+estimates_uc <- tidy(coefs_uc) %>%
+  mutate(
+    year = as.numeric(gsub("union_year_", "", term)),
+    model = "Unconstrained"
+  )
+
+# ---- Model 2: Linear Trend Interaction (union × time) ----
+pdata$year_centered <- as.numeric(pdata$year) - min(as.numeric(pdata$year))
+pdata$union_year_linear <- pdata$union * pdata$year_centered
+
+mod_linear <- plm(wage ~ union + union_year_linear,
+                  data = pdata, model = "within", effect = "twoways")
+
+vcov_lin <- vcovHC(mod_linear, type = "HC0", cluster = "group")
+coefs_lin <- coeftest(mod_linear, vcov_lin)
+
+# Construct marginal effects and CI over time
+years <- unique(pdata$year_centered)
+union_coef <- coefs_lin["union", 1]
+trend_coef <- coefs_lin["union_year_linear", 1]
+
+var_union <- vcov_lin["union", "union"]
+var_trend <- vcov_lin["union_year_linear", "union_year_linear"]
+cov_ut <- vcov_lin["union", "union_year_linear"]
+
+estimates_linear <- data.frame(
+  year = years + min(as.numeric(data$year)),
+  estimate = union_coef + years * trend_coef,
+  std_error = sqrt(var_union + 2 * years * cov_ut + (years^2) * var_trend),
+  model = "Linear Trend"
+) %>%
+  mutate(
+    conf.low = estimate - 1.96 * std_error,
+    conf.high = estimate + 1.96 * std_error
+  )
+
+estimates_uc <- estimates_uc %>%
+  rename(estimate = estimate, std_error = std.error) %>%
+  mutate(
+    conf.low = estimate - 1.96 * std_error,
+    conf.high = estimate + 1.96 * std_error
+  )
+plot_data <- bind_rows(
+  estimates_uc %>% select(year, estimate, conf.low, conf.high, model),
+  estimates_linear %>% select(year, estimate, conf.low, conf.high, model)
+)
+ggplot(plot_data, aes(x = year, y = estimate, color = model, group = model)) +
+  geom_line() +
+  geom_point() +
+  geom_ribbon(aes(ymin = conf.low, ymax = conf.high, fill = model), alpha = 0.2, color = NA) +
+  labs(
+    title = "Union Wage Premium Over Time",
+    x = "Year",
+    y = "Estimated Union Wage Premium (log points)"
+  ) +
+  theme_minimal()
+
+```
+
+
