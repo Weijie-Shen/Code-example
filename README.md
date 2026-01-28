@@ -1,0 +1,1 @@
+This repository contains a sample of my homework in Econometrics, where I use R to do data analysis; a python file I wrote in the placement test; and a folder of one of the homework assignments I have done in the System Programming class using C
